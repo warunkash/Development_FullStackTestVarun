@@ -1,0 +1,6 @@
+anthropic==2.25.0
+faster-whisper==1.2.1
+av<19  # 19.x breaks faster-whisper 1.2.1
+pydantic>=2
+yt-dlp
+pytest

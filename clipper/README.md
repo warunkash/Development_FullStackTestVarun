@@ -1,0 +1,34 @@
+# clipper
+
+Turns a long video into ranked, captioned 9:16 clips.
+
+Whisper transcribes the speech on your machine, Claude picks the passages, and ffmpeg cuts them.
+
+## Setup
+
+Needs Python 3.10+ and [ffmpeg](https://ffmpeg.org/download.html) built with libass.
+
+    python -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+
+## Use
+
+    python clipper.py talk.mp4
+    python clipper.py "https://..." -n 8 --min 20 --max 90
+
+Clips and `clips.json` (title, score, reason, times) go to `clips/`. A new run overwrites them.
+
+The first run downloads the Whisper model. Only the transcript text is sent to Claude.
+Claude calls are billed to your account. Download only videos you have the right to use.
+
+## Limits
+
+- The crop is a fixed centre crop. It does not follow faces.
+- Clips are chosen from the transcript alone, so purely visual moments are missed.
+- Videos without speech produce nothing.
+
+## Test
+
+    python -m pytest
