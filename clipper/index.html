@@ -9,7 +9,7 @@
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
   form { display: grid; gap: 1rem; }
   .settings { display: flex; flex-wrap: wrap; gap: 1rem; }
-  .settings input { width: 5rem; }
+  .settings input[type=number] { width: 5rem; }
   input, button { font: inherit; }
   #link { width: min(30rem, 100%); }
   button { justify-self: start; padding: .5rem 1.5rem; cursor: pointer; }
@@ -28,6 +28,7 @@
     <label>Clips <input id="limit" type="number" value="5" min="1" max="20" required></label>
     <label>Shortest (s) <input id="min" type="number" value="15" min="1" required></label>
     <label>Longest (s) <input id="max" type="number" value="60" min="2" required></label>
+    <label><input id="captions" type="checkbox" checked> Add captions</label>
   </div>
   <button id="go">Make clips</button>
 </form>
@@ -82,7 +83,8 @@ $("form").onsubmit = async event => {
   $("go").disabled = true;
   $("clips").replaceChildren();
   try {
-    const settings = {limit: $("limit").value, min: $("min").value, max: $("max").value};
+    const settings = {limit: $("limit").value, min: $("min").value, max: $("max").value,
+                      captions: $("captions").checked ? 1 : 0};
     say("Starting...");
     const id = await start(file, link, settings);
     let job;

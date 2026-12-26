@@ -148,13 +148,14 @@ def captions(words, clip_start, per_caption=4):
     return ASS_HEADER + "\n".join(events) + "\n"
 
 
-def render(source, out, start, end, words):
-    """Cut [start, end], centre-crop to 9:16 and burn in captions."""
+def render(source, out, start, end, words, captions_on=True):
+    """Cut [start, end], centre-crop to 9:16 and, unless switched off, burn in captions."""
     out = Path(out)
     subtitles = out.with_suffix(".ass")
-    subtitles.write_text(captions(words, start), encoding="utf-8")
-    filters = ("crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920,setsar=1,"
-               f"ass={subtitles.name}")
+    filters = "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920,setsar=1"
+    if captions_on:
+        subtitles.write_text(captions(words, start), encoding="utf-8")
+        filters += f",ass={subtitles.name}"
     # Run inside the output folder so the filter needs no path escaping.
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(Path(source).resolve()),
@@ -162,14 +163,15 @@ def render(source, out, start, end, words):
          "-c:a", "aac", out.name],
         cwd=out.parent, check=True,
     )
-    subtitles.unlink()
+    subtitles.unlink(missing_ok=True)
 
 
 class ClipError(Exception):
     """A problem to show the user as it is."""
 
 
-def run(source, out, limit=5, min_len=15, max_len=60, whisper="small", progress=print):
+def run(source, out, limit=5, min_len=15, max_len=60, whisper="small",
+        captions=True, progress=print):
     """Make clips from a file path or URL into the folder `out`."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -194,7 +196,8 @@ def run(source, out, limit=5, min_len=15, max_len=60, whisper="small", progress=
         for number, clip in enumerate(clips, 1):
             progress(f"Rendering clip {number} of {len(clips)}...")
             clip["file"] = f"clip_{number:02}.mp4"
-            render(source, out / clip["file"], clip["start"], clip["end"], clip.pop("words"))
+            render(source, out / clip["file"], clip["start"], clip["end"], clip.pop("words"),
+                   captions_on=captions)
 
     (out / "clips.json").write_text(json.dumps(clips, indent=2), encoding="utf-8")
     return clips
@@ -208,10 +211,13 @@ def main(argv=None):
     parser.add_argument("--min", type=int, default=15, dest="min_len", help="seconds")
     parser.add_argument("--max", type=int, default=60, dest="max_len", help="seconds")
     parser.add_argument("--whisper", default="small", help="speech-to-text model size")
+    parser.add_argument("--no-captions", action="store_false", dest="captions",
+                        help="for videos that already have captions")
     args = parser.parse_args(argv)
 
     try:
-        clips = run(args.source, args.out, args.limit, args.min_len, args.max_len, args.whisper)
+        clips = run(args.source, args.out, args.limit, args.min_len, args.max_len, args.whisper,
+                   args.captions)
     except ClipError as error:
         sys.exit(str(error))
     for clip in clips:

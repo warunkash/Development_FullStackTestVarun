@@ -79,6 +79,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Settings must be whole numbers."})
         if not (1 <= limit <= 20 and 1 <= min_len < max_len):
             return self.reply(400, {"error": "Check the clip count and lengths."})
+        captions = query.get("captions") != "0"
         link = query.get("url")
         if link and urlsplit(link).scheme not in ("http", "https"):
             return self.reply(400, {"error": "The link must start with http:// or https://"})
@@ -94,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
 
         job = {"id": job_id, "status": "queued", "message": "Waiting...", "clips": []}
         self.server.jobs[job_id] = job
-        threading.Thread(target=work, args=(self.server, job, source, folder, limit, min_len, max_len),
+        threading.Thread(target=work, args=(self.server, job, source, folder, limit, min_len, max_len, captions),
                          daemon=True).start()
         self.reply(202, {"id": job_id})
 
@@ -115,14 +116,14 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def work(server, job, source, folder, limit, min_len, max_len):
+def work(server, job, source, folder, limit, min_len, max_len, captions):
     def progress(message):
         job.update(status="running", message=message)
 
     with server.busy:  # one video at a time
         try:
             clips = clipper.run(source, folder, limit=limit, min_len=min_len,
-                                max_len=max_len, progress=progress)
+                                max_len=max_len, captions=captions, progress=progress)
             job.update(clips=clips, message="Done", status="done")
         except Exception as error:  # shown on the page, whatever went wrong
             message = re.sub(r"\x1b\[[0-9;]*m", "", str(error))  # terminal colour codes

@@ -82,3 +82,23 @@ def test_render_writes_vertical_clip_of_requested_length(tmp_path, size):
     assert (video["width"], video["height"]) == (1080, 1920)
     assert float(probe["format"]["duration"]) == pytest.approx(3.0, abs=0.2)
     assert any(s["codec_type"] == "audio" for s in probe["streams"])
+
+
+def test_render_without_captions_leaves_the_picture_alone(tmp_path):
+    source = tmp_path / "in.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:size=360x640:duration=2",
+                    str(source)], check=True)
+
+    def brightest(name, **options):
+        out = tmp_path / name
+        clipper.render(source, out, 0.0, 2.0, words((0.0, 2.0, "HELLO")), **options)
+        report = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(out), "-vf",
+             "signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-", "-f", "null", "-"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        return max(int(line.split("=")[1]) for line in report.splitlines() if "YMAX=" in line)
+
+    assert brightest("with.mp4") > 200  # white text on black
+    assert brightest("without.mp4", captions_on=False) < 40
+    assert not list(tmp_path.glob("*.ass"))

@@ -7,6 +7,7 @@ Whisper transcribes the speech on your machine, Claude picks the passages, and f
 ## Setup
 
 Needs Python 3.10+ and [ffmpeg](https://ffmpeg.org/download.html) built with libass.
+For YouTube links, also install [Deno](https://docs.deno.com/runtime/getting_started/installation/).
 
     python -m venv .venv
     source .venv/bin/activate
@@ -17,6 +18,7 @@ Needs Python 3.10+ and [ffmpeg](https://ffmpeg.org/download.html) built with lib
 
     python clipper.py talk.mp4
     python clipper.py "https://..." -n 8 --min 20 --max 90
+    python clipper.py captioned.mp4 --no-captions
 
 Clips and `clips.json` (title, score, reason, times) go to `clips/`. A new run overwrites them.
 
@@ -34,6 +36,10 @@ The job list is lost when you stop the server, but the clips stay on disk.
 
 ## Limits
 
+- Captions are drawn over any the video already has. Switch ours off with `--no-captions`, or
+  untick "Add captions" on the web page.
+- YouTube may refuse a download with "Sign in to confirm you're not a bot". If it does, and you
+  have the right to use the video, get the file another way and use that.
 - The crop is a fixed centre crop. It does not follow faces.
 - Clips are chosen from the transcript alone, so purely visual moments are missed.
 - Videos without speech produce nothing.

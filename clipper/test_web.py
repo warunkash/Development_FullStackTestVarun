@@ -42,7 +42,7 @@ def finished(server, job_id):
     raise AssertionError("job did not finish")
 
 
-def fake_run(source, out, limit, min_len, max_len, progress):
+def fake_run(source, out, limit, min_len, max_len, captions, progress):
     fake_run.got = (source.read_bytes(), source.suffix, limit, min_len, max_len)
     progress("Transcribing...")
     (out / "clip_01.mp4").write_bytes(b"0123456789")
@@ -98,7 +98,7 @@ def test_unknown_paths_are_not_found(server, path):
 
 
 def test_a_link_runs_the_pipeline_without_an_upload(server, monkeypatch):
-    def run(source, out, limit, min_len, max_len, progress):
+    def run(source, out, limit, min_len, max_len, captions, progress):
         run.got = (source, limit)
         return []
 
@@ -124,3 +124,15 @@ def test_terminal_colour_codes_are_removed_from_errors(server, monkeypatch):
     monkeypatch.setattr(clipper, "run", boom)
     job = finished(server, json.loads(upload(server, "url=http%3A%2F%2Fx", data=b"")[1])["id"])
     assert job["message"] == "ERROR: video unavailable"
+
+
+@pytest.mark.parametrize("query, expected", [("", True), ("&captions=1", True), ("&captions=0", False)])
+def test_captions_can_be_switched_off(server, monkeypatch, query, expected):
+    def run(source, out, limit, min_len, max_len, captions, progress):
+        run.got = captions
+        return []
+
+    monkeypatch.setattr(clipper, "run", run)
+    finished(server, json.loads(upload(server, "name=a.mp4" + query)[1])["id"])
+
+    assert run.got is expected
