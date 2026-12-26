@@ -27,7 +27,7 @@ Claude calls are billed to your account. Download only videos you have the right
 
     python web.py
 
-Open http://127.0.0.1:8000, choose a video and press "Make clips". `-o` and `-p` set the output
+Open http://127.0.0.1:8000, choose a video or paste a link, and press "Make clips". `-o` and `-p` set the output
 folder and port. It listens only on your own machine and has no login, so don't expose it to a
 network. Each upload gets its own folder in `clips/`; the uploaded copy is deleted afterwards.
 The job list is lost when you stop the server, but the clips stay on disk.

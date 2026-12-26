@@ -74,49 +74,62 @@ class Handler(BaseHTTPRequestHandler):
             limit = int(query.get("limit", 5))
             min_len = int(query.get("min", 15))
             max_len = int(query.get("max", 60))
-            remaining = int(self.headers["Content-Length"])
+            remaining = int(self.headers.get("Content-Length", 0))
         except (ValueError, TypeError):
             return self.reply(400, {"error": "Settings must be whole numbers."})
-        if not (1 <= limit <= 20 and 1 <= min_len < max_len) or remaining <= 0:
-            return self.reply(400, {"error": "Check the file, clip count and lengths."})
+        if not (1 <= limit <= 20 and 1 <= min_len < max_len):
+            return self.reply(400, {"error": "Check the clip count and lengths."})
+        link = query.get("url")
+        if link and urlsplit(link).scheme not in ("http", "https"):
+            return self.reply(400, {"error": "The link must start with http:// or https://"})
+        if not link and remaining <= 0:
+            return self.reply(400, {"error": "Choose a video file or paste a link."})
 
         job_id = uuid.uuid4().hex
         folder = self.server.folder / job_id
         folder.mkdir(parents=True)
-        suffix = re.sub(r"[^.a-zA-Z0-9]", "", Path(query.get("name", "")).suffix)[:10]
+        source = link or self.save_upload(folder, query.get("name", ""), remaining)
+        if not source:
+            return
+
+        job = {"id": job_id, "status": "queued", "message": "Waiting...", "clips": []}
+        self.server.jobs[job_id] = job
+        threading.Thread(target=work, args=(self.server, job, source, folder, limit, min_len, max_len),
+                         daemon=True).start()
+        self.reply(202, {"id": job_id})
+
+    def save_upload(self, folder, name, remaining):
+        suffix = re.sub(r"[^.a-zA-Z0-9]", "", Path(name).suffix)[:10]
         source = folder / f"source{suffix}"
         with source.open("wb") as file:
             while remaining:
                 chunk = self.rfile.read(min(remaining, 1 << 20))
-                if not chunk:
+                if not chunk:  # the browser gave up
                     shutil.rmtree(folder)
-                    return
+                    return None
                 file.write(chunk)
                 remaining -= len(chunk)
-
-        job = {"id": job_id, "status": "queued", "message": "Waiting...", "clips": []}
-        self.server.jobs[job_id] = job
-        threading.Thread(target=work, args=(self.server, job, source, limit, min_len, max_len),
-                         daemon=True).start()
-        self.reply(202, {"id": job_id})
+        return source
 
     def log_message(self, *args):
         pass
 
 
-def work(server, job, source, limit, min_len, max_len):
+def work(server, job, source, folder, limit, min_len, max_len):
     def progress(message):
         job.update(status="running", message=message)
 
     with server.busy:  # one video at a time
         try:
-            clips = clipper.run(source, source.parent, limit=limit, min_len=min_len,
+            clips = clipper.run(source, folder, limit=limit, min_len=min_len,
                                 max_len=max_len, progress=progress)
             job.update(clips=clips, message="Done", status="done")
         except Exception as error:  # shown on the page, whatever went wrong
-            job.update(message=str(error), status="failed")
+            message = re.sub(r"\x1b\[[0-9;]*m", "", str(error))  # terminal colour codes
+            job.update(message=message, status="failed")
         finally:
-            source.unlink(missing_ok=True)
+            if isinstance(source, Path):  # an upload, not a link
+                source.unlink(missing_ok=True)
 
 
 def make_server(folder, port=8000):

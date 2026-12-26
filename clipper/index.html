@@ -11,6 +11,7 @@
   .settings { display: flex; flex-wrap: wrap; gap: 1rem; }
   .settings input { width: 5rem; }
   input, button { font: inherit; }
+  #link { width: min(30rem, 100%); }
   button { justify-self: start; padding: .5rem 1.5rem; cursor: pointer; }
   #clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1.5rem; }
   video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: .5rem; }
@@ -19,9 +20,10 @@
 </head>
 <body>
 <h1>clipper</h1>
-<p>Upload a video with speech and get ranked, captioned vertical clips.</p>
+<p>Upload a video with speech, or paste a link to one, and get ranked, captioned vertical clips.</p>
 <form id="form">
-  <input id="file" type="file" accept="video/*" required>
+  <input id="file" type="file" accept="video/*" aria-label="Video file">
+  <label>or a link <input id="link" type="url" pattern="https?://.+" placeholder="https://..."></label>
   <div class="settings">
     <label>Clips <input id="limit" type="number" value="5" min="1" max="20" required></label>
     <label>Shortest (s) <input id="min" type="number" value="15" min="1" required></label>
@@ -56,10 +58,11 @@ function show(job) {
 }
 
 // XMLHttpRequest rather than fetch, because it reports upload progress.
-function upload(file, settings) {
+function start(file, link, settings) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", "/jobs?" + new URLSearchParams({name: file.name, ...settings}));
+    const source = link ? {url: link} : {name: file.name};
+    request.open("POST", "/jobs?" + new URLSearchParams({...source, ...settings}));
     request.setRequestHeader("X-Clipper", "1");
     request.upload.onprogress = e => say(`Uploading ${Math.round(100 * e.loaded / e.total)}%`);
     request.onload = () => {
@@ -67,17 +70,21 @@ function upload(file, settings) {
       request.status === 202 ? resolve(body.id) : reject(new Error(body.error));
     };
     request.onerror = () => reject(new Error("Upload failed. Is web.py still running?"));
-    request.send(file);
+    request.send(link ? null : file);
   });
 }
 
 $("form").onsubmit = async event => {
   event.preventDefault();
+  const file = $("file").files[0];
+  const link = $("link").value.trim();
+  if (!file === !link) return say("Choose a file or paste a link, not both.", true);
   $("go").disabled = true;
   $("clips").replaceChildren();
   try {
     const settings = {limit: $("limit").value, min: $("min").value, max: $("max").value};
-    const id = await upload($("file").files[0], settings);
+    say("Starting...");
+    const id = await start(file, link, settings);
     let job;
     do {
       await new Promise(done => setTimeout(done, 1000));

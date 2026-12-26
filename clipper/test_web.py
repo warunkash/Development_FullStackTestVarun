@@ -95,3 +95,32 @@ def test_bad_settings_are_refused(server, query):
 @pytest.mark.parametrize("path", ["/files/nope/clip_01.mp4", "/files/../web.py", "/jobs/nope"])
 def test_unknown_paths_are_not_found(server, path):
     assert call(server + path)[0] == 404
+
+
+def test_a_link_runs_the_pipeline_without_an_upload(server, monkeypatch):
+    def run(source, out, limit, min_len, max_len, progress):
+        run.got = (source, limit)
+        return []
+
+    monkeypatch.setattr(clipper, "run", run)
+
+    status, body, _ = upload(server, "url=https%3A%2F%2Fexample.com%2Fv%3Fa%3D1%26b%3D2&limit=2",
+                             data=b"")
+    job = finished(server, json.loads(body)["id"])
+
+    assert (status, job["status"]) == (202, "done")
+    assert run.got == ("https://example.com/v?a=1&b=2", 2)
+
+
+@pytest.mark.parametrize("link", ["file%3A%2F%2F%2Fetc%2Fpasswd", "%2Fetc%2Fpasswd", "ftp%3A%2F%2Fx"])
+def test_only_web_links_are_accepted(server, link):
+    assert upload(server, f"url={link}", data=b"")[0] == 400
+
+
+def test_terminal_colour_codes_are_removed_from_errors(server, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("\x1b[0;31mERROR:\x1b[0m video unavailable")
+
+    monkeypatch.setattr(clipper, "run", boom)
+    job = finished(server, json.loads(upload(server, "url=http%3A%2F%2Fx", data=b"")[1])["id"])
+    assert job["message"] == "ERROR: video unavailable"
