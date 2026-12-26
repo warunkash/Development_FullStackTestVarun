@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clipper</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+  form { display: grid; gap: 1rem; }
+  .settings { display: flex; flex-wrap: wrap; gap: 1rem; }
+  .settings input { width: 5rem; }
+  input, button { font: inherit; }
+  button { justify-self: start; padding: .5rem 1.5rem; cursor: pointer; }
+  #clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1.5rem; }
+  video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: .5rem; }
+  .failed { color: #c0392b; }
+</style>
+</head>
+<body>
+<h1>clipper</h1>
+<p>Upload a video with speech and get ranked, captioned vertical clips.</p>
+<form id="form">
+  <input id="file" type="file" accept="video/*" required>
+  <div class="settings">
+    <label>Clips <input id="limit" type="number" value="5" min="1" max="20" required></label>
+    <label>Shortest (s) <input id="min" type="number" value="15" min="1" required></label>
+    <label>Longest (s) <input id="max" type="number" value="60" min="2" required></label>
+  </div>
+  <button id="go">Make clips</button>
+</form>
+<p id="status" role="status"></p>
+<div id="clips"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function say(text, failed) {
+  $("status").textContent = text;
+  $("status").className = failed ? "failed" : "";
+}
+
+function add(parent, tag, props) {
+  return parent.appendChild(Object.assign(document.createElement(tag), props));
+}
+
+function show(job) {
+  for (const clip of job.clips) {
+    const card = add($("clips"), "article", {});
+    const url = `/files/${job.id}/${clip.file}`;
+    add(card, "video", {src: url, controls: true, preload: "metadata"});
+    add(card, "h3", {textContent: `${clip.score} · ${clip.title}`});
+    add(card, "p", {textContent: clip.reason});
+    add(card, "a", {href: url, download: clip.file, textContent: "Download"});
+  }
+}
+
+// XMLHttpRequest rather than fetch, because it reports upload progress.
+function upload(file, settings) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/jobs?" + new URLSearchParams({name: file.name, ...settings}));
+    request.setRequestHeader("X-Clipper", "1");
+    request.upload.onprogress = e => say(`Uploading ${Math.round(100 * e.loaded / e.total)}%`);
+    request.onload = () => {
+      const body = JSON.parse(request.responseText);
+      request.status === 202 ? resolve(body.id) : reject(new Error(body.error));
+    };
+    request.onerror = () => reject(new Error("Upload failed. Is web.py still running?"));
+    request.send(file);
+  });
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  $("go").disabled = true;
+  $("clips").replaceChildren();
+  try {
+    const settings = {limit: $("limit").value, min: $("min").value, max: $("max").value};
+    const id = await upload($("file").files[0], settings);
+    let job;
+    do {
+      await new Promise(done => setTimeout(done, 1000));
+      const response = await fetch("/jobs/" + id);
+      if (!response.ok) throw new Error("The job was lost. Was web.py restarted?");
+      job = await response.json();
+      say(job.message, job.status === "failed");
+    } while (job.status !== "done" && job.status !== "failed");
+    show(job);
+  } catch (error) {
+    say(error.message, true);
+  }
+  $("go").disabled = false;
+};
+</script>
+</body>
+</html>

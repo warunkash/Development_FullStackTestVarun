@@ -165,6 +165,41 @@ def render(source, out, start, end, words):
     subtitles.unlink()
 
 
+class ClipError(Exception):
+    """A problem to show the user as it is."""
+
+
+def run(source, out, limit=5, min_len=15, max_len=60, whisper="small", progress=print):
+    """Make clips from a file path or URL into the folder `out`."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        if str(source).startswith(("http://", "https://")):
+            progress("Downloading...")
+            source = download(source, tmp)
+        elif not Path(source).is_file():
+            raise ClipError(f"No such file: {source}")
+
+        progress("Transcribing...")
+        lines = sentences(transcribe(source, whisper))
+        if not lines:
+            raise ClipError("No speech found, so there is nothing to choose clips from.")
+
+        progress("Choosing clips...")
+        picks = ask_claude(lines, min_len, max_len, limit)
+        clips = select(lines, picks, min_len, max_len, limit)
+        if not clips:
+            raise ClipError("No passage fitted the length limits. Try different limits.")
+
+        for number, clip in enumerate(clips, 1):
+            progress(f"Rendering clip {number} of {len(clips)}...")
+            clip["file"] = f"clip_{number:02}.mp4"
+            render(source, out / clip["file"], clip["start"], clip["end"], clip.pop("words"))
+
+    (out / "clips.json").write_text(json.dumps(clips, indent=2), encoding="utf-8")
+    return clips
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("source", help="video file or URL")
@@ -175,34 +210,12 @@ def main(argv=None):
     parser.add_argument("--whisper", default="small", help="speech-to-text model size")
     args = parser.parse_args(argv)
 
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        if args.source.startswith(("http://", "https://")):
-            print("Downloading...")
-            source = download(args.source, tmp)
-        else:
-            source = Path(args.source)
-            if not source.is_file():
-                sys.exit(f"No such file: {source}")
-
-        print("Transcribing...")
-        lines = sentences(transcribe(source, args.whisper))
-        if not lines:
-            sys.exit("No speech found, so there is nothing to choose clips from.")
-
-        print("Choosing clips...")
-        picks = ask_claude(lines, args.min_len, args.max_len, args.limit)
-        clips = select(lines, picks, args.min_len, args.max_len, args.limit)
-        if not clips:
-            sys.exit("No passage fitted the length limits. Try a different --min or --max.")
-
-        for number, clip in enumerate(clips, 1):
-            clip["file"] = f"clip_{number:02}.mp4"
-            render(source, out / clip["file"], clip["start"], clip["end"], clip.pop("words"))
-            print(f"{clip['file']}  score {clip['score']}  {clip['title']}")
-
-    (out / "clips.json").write_text(json.dumps(clips, indent=2), encoding="utf-8")
+    try:
+        clips = run(args.source, args.out, args.limit, args.min_len, args.max_len, args.whisper)
+    except ClipError as error:
+        sys.exit(str(error))
+    for clip in clips:
+        print(f"{clip['file']}  score {clip['score']}  {clip['title']}")
 
 
 if __name__ == "__main__":
